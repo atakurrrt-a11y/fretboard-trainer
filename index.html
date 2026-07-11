@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#241610">
+<title>Fretboard Drill · 6–12</title>
+<style>
+  :root {
+    --rosewood: #241610;
+    --rosewood-lt: #34211a;
+    --bone: #EDE3CE;
+    --bone-dim: #b8a98c;
+    --nickel: #9a9186;
+    --brass: #c9a24b;
+    --wrong: #b8503f;
+    --right: #6f9e6a;
+    --marker: #e8d9b0;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    background: var(--rosewood);
+    color: var(--bone);
+    font-family: "Iowan Old Style", "Charter", Georgia, serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 10px 18px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  header {
+    width: 100%;
+    max-width: 420px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 1px solid rgba(237,227,206,0.25);
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+  }
+  header h1 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+  }
+  header h1 span { color: var(--brass); }
+  .stats {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    color: var(--bone-dim);
+  }
+  .stats b { color: var(--bone); font-weight: 600; }
+
+  .board-wrap {
+    width: 100%;
+    max-width: 420px;
+    display: flex;
+    justify-content: center;
+  }
+  svg { width: 100%; height: auto; display: block; }
+
+  .prompt {
+    margin: 10px 0 8px;
+    font-size: 14px;
+    color: var(--bone-dim);
+    min-height: 22px;
+    text-align: center;
+    font-style: italic;
+  }
+  .prompt .ok { color: var(--right); font-style: normal; font-weight: 600; }
+  .prompt .no { color: #d98a7c; font-style: normal; font-weight: 600; }
+
+  .answers {
+    width: 100%;
+    max-width: 420px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .answers button {
+    font-family: inherit;
+    font-size: 17px;
+    line-height: 1.15;
+    padding: 13px 2px;
+    background: var(--rosewood-lt);
+    color: var(--bone);
+    border: 1px solid rgba(237,227,206,0.28);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .answers button small {
+    display: block;
+    font-size: 11px;
+    color: var(--bone-dim);
+  }
+  .answers button:active { background: #46302a; }
+  .answers button.hit { background: var(--right); border-color: var(--right); color: #10130f; }
+  .answers button.hit small { color: #26301f; }
+  .answers button.miss { background: var(--wrong); border-color: var(--wrong); color: #f4e4dc; }
+  .answers button.reveal { border-color: var(--brass); color: var(--brass); }
+  .answers button:disabled { cursor: default; }
+
+  footer {
+    margin-top: 14px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11px;
+    color: rgba(237,227,206,0.35);
+    letter-spacing: 0.04em;
+  }
+  footer button {
+    background: none;
+    border: none;
+    color: rgba(237,227,206,0.5);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+    padding: 4px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>FRETBOARD DRILL <span>VI–XII</span></h1>
+  <div class="stats"><b id="score">0</b>/<span id="total">0</span> · streak <b id="streak">0</b></div>
+</header>
+
+<div class="board-wrap">
+  <svg id="board" viewBox="0 0 300 400" xmlns="http://www.w3.org/2000/svg" aria-label="fretboard"></svg>
+</div>
+
+<div class="prompt" id="prompt">Which note is marked?</div>
+
+<div class="answers" id="answers"></div>
+
+<footer>
+  session only · <button id="reset">reset</button>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var NOTE_NAMES = [
+    ["C", ""], ["C\u266F", "D\u266D"], ["D", ""], ["D\u266F", "E\u266D"],
+    ["E", ""], ["F", ""], ["F\u266F", "G\u266D"], ["G", ""],
+    ["G\u266F", "A\u266D"], ["A", ""], ["A\u266F", "B\u266D"], ["B", ""]
+  ];
+  var OPEN = [4, 9, 2, 7, 11, 4];
+  var STRING_LABELS = ["E", "A", "D", "G", "B", "e"];
+  var FRET_MIN = 6, FRET_MAX = 12;
+  var INLAY_FRETS = { 7: 1, 9: 1, 12: 2 };
+
+  var W = 300, H = 400;
+  var PAD_TOP = 34, PAD_BOTTOM = 14, PAD_SIDE = 30;
+  var N_FRETS = FRET_MAX - FRET_MIN + 1;
+  var fretH = (H - PAD_TOP - PAD_BOTTOM) / N_FRETS;
+  var stringX = function (i) {
+    return PAD_SIDE + i * ((W - 2 * PAD_SIDE) / 5);
+  };
+  var fretY = function (f) {
+    return PAD_TOP + (f - FRET_MIN + 1) * fretH;
+  };
+
+  var svg = document.getElementById("board");
+  var NS = "http://www.w3.org/2000/svg";
+
+  function el(name, attrs) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+
+  function drawBoard() {
+    svg.appendChild(el("rect", { x: PAD_SIDE - 16, y: PAD_TOP, width: W - 2 * PAD_SIDE + 32, height: H - PAD_TOP - PAD_BOTTOM, fill: "#2e1c14", rx: 3 }));
+    for (var g = 0; g < 5; g++) {
+      svg.appendChild(el("line", { x1: PAD_SIDE - 10 + g * 12, y1: PAD_TOP, x2: PAD_SIDE - 14 + g * 13, y2: H - PAD_BOTTOM, stroke: "#241610", "stroke-width": 1, opacity: 0.5 }));
+    }
+    for (var f = FRET_MIN; f <= FRET_MAX; f++) {
+      if (INLAY_FRETS[f]) {
+        var cy = fretY(f) - fretH / 2;
+        if (INLAY_FRETS[f] === 1) {
+          svg.appendChild(el("circle", { cx: W / 2, cy: cy, r: 7, fill: "#d8cbb0", opacity: 0.35 }));
+        } else {
+          svg.appendChild(el("circle", { cx: stringX(1) + 8, cy: cy, r: 7, fill: "#d8cbb0", opacity: 0.35 }));
+          svg.appendChild(el("circle", { cx: stringX(4) - 8, cy: cy, r: 7, fill: "#d8cbb0", opacity: 0.35 }));
+        }
+      }
+    }
+    for (var w = 0; w <= N_FRETS; w++) {
+      var y = PAD_TOP + w * fretH;
+      svg.appendChild(el("line", { x1: PAD_SIDE - 16, y1: y, x2: W - PAD_SIDE + 16, y2: y, stroke: "#9a9186", "stroke-width": w === 0 ? 3 : 2 }));
+    }
+    for (var fn = FRET_MIN; fn <= FRET_MAX; fn++) {
+      var t = el("text", { x: 8, y: fretY(fn) - fretH / 2 + 4, "font-size": 11, fill: "#b8a98c", "font-family": "ui-monospace, Menlo, monospace" });
+      t.textContent = fn;
+      svg.appendChild(t);
+    }
+    for (var s = 0; s < 6; s++) {
+      svg.appendChild(el("line", {
+        x1: stringX(s), y1: PAD_TOP, x2: stringX(s), y2: H - PAD_BOTTOM,
+        stroke: "#c8bda9", "stroke-width": (2.6 - s * 0.35).toFixed(2)
+      }));
+      var lab = el("text", { x: stringX(s), y: PAD_TOP - 12, "text-anchor": "middle", "font-size": 13, fill: "#EDE3CE", "font-family": "Georgia, serif", "font-style": s === 5 ? "italic" : "normal" });
+      lab.textContent = STRING_LABELS[s];
+      svg.appendChild(lab);
+    }
+    marker = el("g", { visibility: "hidden" });
+    var halo = el("circle", { cx: 0, cy: 0, r: 13, fill: "none", stroke: "#c9a24b", "stroke-width": 1.5, opacity: 0.8 });
+    var dot = el("circle", { cx: 0, cy: 0, r: 8.5, fill: "#e8d9b0", stroke: "#241610", "stroke-width": 1.5 });
+    marker.appendChild(halo);
+    marker.appendChild(dot);
+    svg.appendChild(marker);
+  }
+
+  var marker;
+
+  var score = 0, total = 0, streak = 0;
+  var current = null;
+  var locked = false;
+  var missQueue = [];
+
+  var promptEl = document.getElementById("prompt");
+  var scoreEl = document.getElementById("score");
+  var totalEl = document.getElementById("total");
+  var streakEl = document.getElementById("streak");
+  var answersEl = document.getElementById("answers");
+
+  function pitchClass(s, f) { return (OPEN[s] + f) % 12; }
+
+  function randomPos() {
+    if (missQueue.length && Math.random() < 0.34) {
+      return missQueue.shift();
+    }
+    var s, f;
+    do {
+      s = Math.floor(Math.random() * 6);
+      f = FRET_MIN + Math.floor(Math.random() * N_FRETS);
+    } while (current && s === current.s && f === current.f);
+    return { s: s, f: f };
+  }
+
+  function nextQuestion() {
+    var p = randomPos();
+    current = { s: p.s, f: p.f, pc: pitchClass(p.s, p.f) };
+    locked = false;
+    marker.setAttribute("visibility", "visible");
+    marker.setAttribute("transform", "translate(" + stringX(p.s) + "," + (fretY(p.f) - fretH / 2) + ")");
+    promptEl.innerHTML = "Which note is marked?";
+    var btns = answersEl.querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].className = "";
+      btns[i].disabled = false;
+    }
+  }
+
+  function answer(pc, btn) {
+    if (locked) return;
+    locked = true;
+    total++;
+    var btns = answersEl.querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) btns[i].disabled = true;
+
+    if (pc === current.pc) {
+      score++; streak++;
+      btn.classList.add("hit");
+      promptEl.innerHTML = "<span class='ok'>Correct.</span>";
+    } else {
+      streak = 0;
+      btn.classList.add("miss");
+      btns[current.pc].classList.add("reveal");
+      var n = NOTE_NAMES[current.pc];
+      promptEl.innerHTML = "<span class='no'>" + (n[1] ? n[0] + " / " + n[1] : n[0]) + "</span> — string " + STRING_LABELS[current.s] + ", fret " + current.f;
+      missQueue.push({ s: current.s, f: current.f });
+      if (missQueue.length > 6) missQueue.shift();
+    }
+    scoreEl.textContent = score;
+    totalEl.textContent = total;
+    streakEl.textContent = streak;
+    setTimeout(nextQuestion, pc === current.pc ? 550 : 1600);
+  }
+
+  function buildAnswers() {
+    for (var pc = 0; pc < 12; pc++) {
+      (function (pc) {
+        var b = document.createElement("button");
+        b.innerHTML = NOTE_NAMES[pc][1]
+          ? NOTE_NAMES[pc][0] + "<small>" + NOTE_NAMES[pc][1] + "</small>"
+          : NOTE_NAMES[pc][0] + "<small>&nbsp;</small>";
+        b.addEventListener("click", function () { answer(pc, b); });
+        answersEl.appendChild(b);
+      })(pc);
+    }
+  }
+
+  document.getElementById("reset").addEventListener("click", function () {
+    score = 0; total = 0; streak = 0; missQueue = [];
+    scoreEl.textContent = "0"; totalEl.textContent = "0"; streakEl.textContent = "0";
+    nextQuestion();
+  });
+
+  drawBoard();
+  buildAnswers();
+  nextQuestion();
+})();
+</script>
+</body>
+</html>
